@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Formulir Pendaftaran Beasiswa — Mestara</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="mams-data.js"></script>
+  <style>body { font-family: system-ui, -apple-system, sans-serif; }</style>
+</head>
+<body class="bg-stone-50 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    const TOTAL_STEPS = 4;
+
+    function ProgressBar({ step }) {
+      return (
+        <div className="flex gap-1.5 mb-6">
+          {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
+            <div key={i} className={`h-1.5 flex-1 rounded-full transition-all ${i < step ? 'bg-emerald-600' : 'bg-gray-200'}`} />
+          ))}
+        </div>
+      );
+    }
+
+    function App() {
+      const [step, setStep] = useState(1);
+      const [form, setForm] = useState({
+        name: '', school: '', type: 'new',
+        essay1: '', essay2: '',
+        grade: '', trend: 'improving',
+      });
+      const [submittedId, setSubmittedId] = useState(null);
+      const [saving, setSaving] = useState(false);
+
+      function update(field, val) {
+        setForm(f => ({ ...f, [field]: val }));
+      }
+
+      function next() { setStep(s => s + 1); }
+      function back() { setStep(s => s - 1); }
+
+      function submit() {
+        setSaving(true);
+        setTimeout(() => {
+          const newId = 'c' + Date.now().toString().slice(-6);
+          const avgGrade = parseFloat(form.grade) || 0;
+          const bonusEligible = avgGrade >= 85 || form.trend === 'improving';
+          const newCandidate = {
+            id: newId,
+            name: form.name.trim(),
+            school: form.school,
+            type: form.type,
+            status: 'submitted',
+            submittedAt: new Date().toISOString().slice(0, 10),
+            essays: {
+              motivation: {
+                content: form.essay1,
+                ai_score: null, ai_reason: null, ai_quotes: [],
+                nia_score: null, maris_score: null, final_score: null,
+              },
+              need: {
+                content: form.essay2,
+                ai_score: null, ai_reason: null, ai_quotes: [],
+                nia_score: null, maris_score: null, final_score: null,
+              },
+            },
+            report_card: {
+              average: avgGrade, trend: form.trend,
+              bonus: bonusEligible ? 1 : 0,
+              verified: false, verified_by: null,
+            },
+            round1_score: null, interview: null, round2_raw: null,
+            teacher_review: null, round3_raw: null,
+            need_tier: null, support_type: null, final_status: null,
+          };
+          const candidates = mamsGetCandidates();
+          candidates.push(newCandidate);
+          mamsSave(candidates);
+          setSubmittedId(newId);
+          setSaving(false);
+          setStep(5);
+        }, 1200);
+      }
+
+      if (step === 5) {
+        return (
+          <div className="min-h-screen flex flex-col">
+            <div className="bg-emerald-900 text-white px-6 py-5">
+              <div className="font-black text-lg">MAMS</div>
+              <div className="text-emerald-300 text-xs">Mestara Berdaya Sumba</div>
+            </div>
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+              <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center text-3xl mb-5">✅</div>
+              <h2 className="text-2xl font-black text-gray-900 mb-2">Pendaftaran Berhasil!</h2>
+              <p className="text-gray-500 text-sm mb-1">Esai dan data rapor kamu telah kami terima.</p>
+              <p className="text-gray-500 text-sm mb-6">Tim Mestara akan menghubungi kamu untuk langkah selanjutnya.</p>
+              <div className="bg-gray-50 border border-gray-200 rounded-xl px-6 py-4 mb-8">
+                <div className="text-xs text-gray-400 mb-1">ID Pendaftaran</div>
+                <div className="font-mono font-bold text-gray-900 text-lg tracking-wider">{submittedId?.toUpperCase()}</div>
+                <div className="text-xs text-gray-400 mt-1">Simpan nomor ini sebagai tanda bukti</div>
+              </div>
+              <a href="index.html" className="text-emerald-700 text-sm hover:underline">← Kembali ke halaman utama</a>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Header */}
+          <div className="bg-emerald-900 text-white px-6 py-5">
+            <div className="font-black text-lg">MAMS</div>
+            <div className="text-emerald-300 text-xs">Formulir Pendaftaran Beasiswa · Mestara Berdaya Sumba</div>
+          </div>
+
+          <div className="flex-1 p-5 max-w-lg mx-auto w-full">
+            <div className="mt-4 mb-2">
+              <div className="text-xs text-gray-400 mb-1">Langkah {step} dari {TOTAL_STEPS}</div>
+              <ProgressBar step={step} />
+            </div>
+
+            {/* Step 1 — Personal Info */}
+            {step === 1 && (
+              <div>
+                <h2 className="text-xl font-black text-gray-900 mb-1">Informasi Diri</h2>
+                <p className="text-gray-500 text-sm mb-6">Isi data pribadi kamu dengan benar dan lengkap.</p>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Nama Lengkap</label>
+                    <input
+                      className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                      placeholder="Tulis nama lengkap kamu"
+                      value={form.name}
+                      onChange={e => update('name', e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Asal Sekolah</label>
+                    <select
+                      className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 bg-white"
+                      value={form.school}
+                      onChange={e => update('school', e.target.value)}
+                    >
+                      <option value="">Pilih sekolah...</option>
+                      {MAMS_SCHOOLS.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Status Kandidat</label>
+                    <div className="flex gap-3">
+                      {[
+                        { val: 'new', label: 'Pendaftar Baru' },
+                        { val: 'existing', label: 'Penerima Sebelumnya' },
+                      ].map(opt => (
+                        <button
+                          key={opt.val}
+                          onClick={() => update('type', opt.val)}
+                          className={`flex-1 py-3 rounded-xl border-2 text-sm font-medium transition-all
+                            ${form.type === opt.val
+                              ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                              : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={next}
+                  disabled={!form.name.trim() || !form.school}
+                  className="mt-8 w-full bg-emerald-800 text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  Lanjut →
+                </button>
+              </div>
+            )}
+
+            {/* Step 2 — Essay 1 */}
+            {step === 2 && (
+              <div>
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-5">
+                  <div className="text-xs font-semibold text-emerald-700 mb-1">ESAI 1 — MOTIVASI</div>
+                  <p className="font-semibold text-gray-900 text-sm leading-snug">
+                    Ceritakan alasanmu ingin melanjutkan sekolah. Apa yang ingin kamu capai?
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1.5 italic">
+                    "Tell us why you want to continue school. What do you hope to achieve?"
+                  </p>
+                </div>
+                <textarea
+                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 min-h-[200px] resize-none"
+                  placeholder="Tulis jawabanmu di sini. Tidak perlu panjang — tulis dengan jujur dan apa adanya..."
+                  value={form.essay1}
+                  onChange={e => update('essay1', e.target.value)}
+                />
+                <div className="text-xs text-gray-400 mt-1 text-right">{form.essay1.length} karakter</div>
+
+                <div className="flex gap-3 mt-6">
+                  <button onClick={back} className="flex-1 border border-gray-300 text-gray-600 py-3.5 rounded-xl font-semibold text-sm hover:bg-gray-50">
+                    ← Kembali
+                  </button>
+                  <button
+                    onClick={next}
+                    disabled={form.essay1.trim().length < 20}
+                    className="flex-1 bg-emerald-800 text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Lanjut →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Step 3 — Essay 2 */}
+            {step === 3 && (
+              <div>
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5">
+                  <div className="text-xs font-semibold text-amber-700 mb-1">ESAI 2 — KEBUTUHAN</div>
+                  <p className="font-semibold text-gray-900 text-sm leading-snug">
+                    Apa tantangan terbesar yang kamu hadapi untuk tetap sekolah, dan mengapa kamu membutuhkan beasiswa ini?
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1.5 italic">
+                    "What is the biggest challenge you face in staying in school, and why do you need this scholarship?"
+                  </p>
+                </div>
+                <textarea
+                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 min-h-[200px] resize-none"
+                  placeholder="Ceritakan situasi keluargamu dan alasan kamu butuh bantuan ini..."
+                  value={form.essay2}
+                  onChange={e => update('essay2', e.target.value)}
+                />
+                <div className="text-xs text-gray-400 mt-1 text-right">{form.essay2.length} karakter</div>
+
+                <div className="flex gap-3 mt-6">
+                  <button onClick={back} className="flex-1 border border-gray-300 text-gray-600 py-3.5 rounded-xl font-semibold text-sm hover:bg-gray-50">
+                    ← Kembali
+                  </button>
+                  <button
+                    onClick={next}
+                    disabled={form.essay2.trim().length < 20}
+                    className="flex-1 bg-emerald-800 text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Lanjut →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Step 4 — Report Card */}
+            {step === 4 && (
+              <div>
+                <h2 className="text-xl font-black text-gray-900 mb-1">Data Rapor</h2>
+                <p className="text-gray-500 text-sm mb-6">Isikan nilai rata-rata rapor terakhirmu. Petugas kami akan memverifikasi langsung ke sekolah.</p>
+
+                <div className="space-y-5">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                      Nilai Rata-rata Semua Mata Pelajaran
+                    </label>
+                    <input
+                      type="number"
+                      min="0" max="100"
+                      className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                      placeholder="Contoh: 82.5"
+                      value={form.grade}
+                      onChange={e => update('grade', e.target.value)}
+                    />
+                    {parseFloat(form.grade) >= 85 && (
+                      <div className="text-xs text-emerald-700 mt-1.5">✓ Nilai ≥ 85 — kamu eligible untuk bonus +1 poin</div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Perkembangan Nilai (2 Semester Terakhir)
+                    </label>
+                    <div className="space-y-2">
+                      {[
+                        { val: 'improving', label: '↑ Meningkat', desc: 'Nilai semakin baik dari semester ke semester' },
+                        { val: 'stable',    label: '→ Stabil',    desc: 'Nilai relatif sama dari semester ke semester' },
+                        { val: 'declining', label: '↓ Menurun',   desc: 'Nilai sedikit turun belakangan ini' },
+                      ].map(opt => (
+                        <button
+                          key={opt.val}
+                          onClick={() => update('trend', opt.val)}
+                          className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl border-2 text-left transition-all
+                            ${form.trend === opt.val
+                              ? 'border-emerald-500 bg-emerald-50'
+                              : 'border-gray-200 hover:border-gray-300 bg-white'}`}
+                        >
+                          <span className="font-semibold text-sm text-gray-800">{opt.label}</span>
+                          <span className="text-xs text-gray-500">{opt.desc}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {form.trend === 'improving' && parseFloat(form.grade) < 85 && (
+                      <div className="text-xs text-emerald-700 mt-2">✓ Trend meningkat — kamu eligible untuk bonus +1 poin</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex gap-3 mt-8">
+                  <button onClick={back} className="flex-1 border border-gray-300 text-gray-600 py-3.5 rounded-xl font-semibold text-sm hover:bg-gray-50">
+                    ← Kembali
+                  </button>
+                  <button
+                    onClick={submit}
+                    disabled={!form.grade || saving}
+                    className="flex-1 bg-emerald-800 text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  >
+                    {saving ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        Mengirim...
+                      </>
+                    ) : 'Kirim Pendaftaran ✓'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>

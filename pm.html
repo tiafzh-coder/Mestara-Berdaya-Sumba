@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard PM — MAMS</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="mams-data.js"></script>
+  <style>body { font-family: system-ui, -apple-system, sans-serif; }</style>
+</head>
+<body class="bg-stone-50 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const TABS = [
+      { key: 'overview', label: 'Ikhtisar' },
+      { key: 'r1',       label: 'Round 1' },
+      { key: 'r2',       label: 'Round 2' },
+      { key: 'r3',       label: 'Round 3' },
+      { key: 'final',    label: 'Daftar Final' },
+    ];
+
+    const TIER_OPTS = [
+      { val: 1, label: 'Tier 1 — Kebutuhan Tertinggi',   cls: 'bg-red-100 text-red-800' },
+      { val: 2, label: 'Tier 2 — Kebutuhan Tinggi',      cls: 'bg-orange-100 text-orange-800' },
+      { val: 3, label: 'Tier 3 — Kebutuhan Sedang',      cls: 'bg-amber-100 text-amber-800' },
+      { val: 4, label: 'Tier 4 — Kebutuhan Rendah',      cls: 'bg-gray-100 text-gray-700' },
+    ];
+
+    const SUPPORT_OPTS = [
+      'Biaya sekolah + lunasi tunggakan + paket sembako bulanan',
+      'Biaya sekolah + lunasi tunggakan',
+      'Paket sembako bulanan saja',
+      'Dukungan parsial atau satu kali (kebijakan PM)',
+    ];
+
+    function Badge({ cls, children }) {
+      return <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${cls}`}>{children}</span>;
+    }
+
+    function ScoreCell({ score, max }) {
+      if (score == null) return <span className="text-gray-300">—</span>;
+      const pct = score / max;
+      const cls = pct >= 0.8 ? 'text-emerald-700 font-bold' : pct >= 0.6 ? 'text-amber-700 font-semibold' : 'text-red-600 font-semibold';
+      return <span className={cls}>{score}<span className="text-gray-400 font-normal">/{max}</span></span>;
+    }
+
+    function InterviewAvg(scores) {
+      if (!scores) return null;
+      const vals = ['q1','q2','q3','q4','q5'].flatMap(q => {
+        const n = scores[q].nia, m = scores[q].maris;
+        return n != null && m != null ? [(n + m) / 2] : [];
+      });
+      if (vals.length < 5) return null;
+      return Math.round(vals.reduce((a,b) => a+b,0) * 10) / 10;
+    }
+
+    function TierBadge({ tier }) {
+      if (!tier) return <span className="text-gray-300 text-xs">Belum</span>;
+      const t = TIER_OPTS.find(o => o.val === tier);
+      return <Badge cls={t?.cls || 'bg-gray-100 text-gray-600'}>Tier {tier}</Badge>;
+    }
+
+    /* ─── OVERVIEW ─── */
+    function OverviewTab({ candidates }) {
+      const statusGroups = {
+        submitted: 0, r1: 0, r2: 0, r3: 0, final: 0,
+      };
+      candidates.forEach(c => {
+        if (['submitted','round1_conflict'].includes(c.status)) statusGroups.submitted++;
+        else if (c.status === 'round1_done') statusGroups.r1++;
+        else if (['round2_scoring','round2_done'].includes(c.status)) statusGroups.r2++;
+        else if (['round3_pending_teacher','round3_teacher_done'].includes(c.status)) statusGroups.r3++;
+        else statusGroups.final++;
+      });
+
+      const schoolCounts = {};
+      candidates.forEach(c => { schoolCounts[c.school] = (schoolCounts[c.school] || 0) + 1; });
+
+      const r1Signed = mamsR1Signed(), r2Signed = mamsR2Signed(), r3Signed = mamsR3Signed();
+
+      return (
+        <div className="space-y-5">
+          {/* Stats */}
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              { label: 'Total Kandidat', value: candidates.length, cls: 'bg-gray-900 text-white' },
+              { label: 'Pendaftar Baru', value: candidates.filter(c=>c.type==='new').length, cls: 'bg-blue-600 text-white' },
+              { label: 'Konflik / Perlu Tinjauan', value: candidates.filter(c=>c.status==='round1_conflict').length, cls: 'bg-red-600 text-white' },
+              { label: 'Round 3 — Siap Final', value: candidates.filter(c=>c.status==='round3_teacher_done').length, cls: 'bg-emerald-700 text-white' },
+            ].map(s => (
+              <div key={s.label} className={`rounded-2xl p-4 ${s.cls}`}>
+                <div className="text-3xl font-black">{s.value}</div>
+                <div className="text-xs opacity-75 mt-1">{s.label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Pipeline visual */}
+          <div className="bg-white rounded-2xl border border-gray-200 p-5">
+            <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Alur Seleksi</h3>
+            {[
+              { label: 'Baru Masuk',   n: statusGroups.submitted, color: 'bg-blue-500',    signed: false },
+              { label: 'Round 1',      n: statusGroups.r1,        color: 'bg-purple-500',  signed: r1Signed },
+              { label: 'Round 2',      n: statusGroups.r2,        color: 'bg-amber-500',   signed: r2Signed },
+              { label: 'Round 3',      n: statusGroups.r3,        color: 'bg-orange-500',  signed: r3Signed },
+              { label: 'Siap Konfirm', n: statusGroups.final,     color: 'bg-emerald-600', signed: false },
+            ].map((row, i) => (
+              <div key={row.label} className="flex items-center gap-3 mb-2">
+                <div className="text-xs text-gray-400 w-24 text-right shrink-0">{row.label}</div>
+                <div className="flex-1 h-7 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${row.color}`}
+                    style={{ width: candidates.length ? `${(row.n / candidates.length) * 100}%` : '0%' }}
+                  />
+                </div>
+                <div className="text-sm font-bold text-gray-700 w-5 text-right shrink-0">{row.n}</div>
+                {row.signed && <span className="text-xs text-emerald-600">✓</span>}
+              </div>
+            ))}
+          </div>
+
+          {/* By school */}
+          <div className="bg-white rounded-2xl border border-gray-200 p-5">
+            <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Per Sekolah</h3>
+            {Object.entries(schoolCounts).map(([school, count]) => (
+              <div key={school} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
+                <span className="text-sm text-gray-700">{school}</span>
+                <span className="text-sm font-bold text-gray-900">{count} kandidat</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    /* ─── ROUND 1 ─── */
+    function Round1Tab({ candidates, onRefresh }) {
+      const [note, setNote]         = useState('');
+      const [confirming, setConf]   = useState(false);
+      const signed = mamsR1Signed();
+
+      const conflicts = candidates.filter(c => c.status === 'round1_conflict');
+      const hasConflict = conflicts.length > 0;
+
+      function resolveConflict(cId, essay, score) {
+        const all = mamsGetCandidates();
+        const idx = all.findIndex(c => c.id === cId);
+        if (idx === -1) return;
+        all[idx].essays[essay].final_score = score;
+        // Check if both essays resolved
+        const m = all[idx].essays.motivation.final_score;
+        const n = all[idx].essays.need.final_score;
+        if (m != null && n != null) {
+          all[idx].round1_score = m + n + all[idx].report_card.bonus;
+          all[idx].status = 'round1_done';
+        }
+        mamsSave(all);
+        onRefresh();
+      }
+
+      function signOff() {
+        setConf(true);
+        setTimeout(() => {
+          mamsSignR1();
+          const all = mamsGetCandidates();
+          all.forEach(c => {
+            if (c.status === 'round1_done') c.status = 'round2_scoring';
+          });
+          mamsSave(all);
+          setConf(false);
+          onRefresh();
+        }, 1000);
+      }
+
+      return (
+        <div className="space-y-4">
+          <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-800">
+            <b>Round 1 — Esai (Bobot 20%).</b> Tinjau skor kedua petugas. Selesaikan semua konflik sebelum mengonfirmasi.
+          </div>
+
+          {conflicts.length > 0 && (
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-xs font-bold text-red-700">⚠ KONFLIK — Perlu Keputusan PM</span>
+                <span className="text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">{conflicts.length}</span>
+              </div>
+              {conflicts.map(c => (
+                <div key={c.id} className="bg-white border-2 border-red-200 rounded-2xl p-4 mb-3">
+                  <div className="font-semibold text-gray-900 text-sm mb-3">{c.name} · {c.school}</div>
+                  {c.flag && (
+                    <div className="text-xs text-red-700 bg-red-50 rounded-lg px-3 py-2 mb-3">{c.flag}</div>
+                  )}
+                  {[
+                    { key: 'motivation', label: 'Esai 1 (Motivasi)' },
+                    { key: 'need',       label: 'Esai 2 (Kebutuhan)' },
+                  ].map(({ key, label }) => {
+                    const e = c.essays[key];
+                    const gap = Math.abs((e.nia_score || 0) - (e.maris_score || 0));
+                    return (
+                      <div key={key} className="mb-3">
+                        <div className="text-xs text-gray-600 mb-1.5">{label}</div>
+                        <div className="flex items-center gap-3 mb-2">
+                          <span className="text-xs text-gray-500">Nia: <b>{e.nia_score ?? '—'}</b></span>
+                          <span className="text-xs text-gray-500">Maris: <b>{e.maris_score ?? '—'}</b></span>
+                          {gap > 1 && <Badge cls="bg-red-100 text-red-700">Selisih {gap} poin</Badge>}
+                          {e.final_score != null && <Badge cls="bg-emerald-100 text-emerald-700">✓ Final: {e.final_score}</Badge>}
+                        </div>
+                        {e.final_score == null && (
+                          <div className="flex gap-2">
+                            <span className="text-xs text-gray-500 self-center">PM memutuskan:</span>
+                            {[3,2,1].map(v => (
+                              <button
+                                key={v}
+                                onClick={() => resolveConflict(c.id, key, v)}
+                                className={`w-9 h-9 rounded-xl border-2 font-bold text-sm transition-all
+                                  ${v===3?'border-emerald-300 text-emerald-700 hover:bg-emerald-50':
+                                    v===2?'border-amber-300 text-amber-700 hover:bg-amber-50':
+                                    'border-red-300 text-red-700 hover:bg-red-50'}`}
+                              >{v}</button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* All candidates table */}
+          <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-100 text-xs font-bold text-gray-500 uppercase tracking-wide">
+              Semua Kandidat — Round 1
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-gray-50 text-gray-500">
+                    <th className="text-left px-4 py-2.5">Nama</th>
+                    <th className="px-3 py-2.5">Esai 1 (Nia)</th>
+                    <th className="px-3 py-2.5">Esai 1 (Maris)</th>
+                    <th className="px-3 py-2.5">Esai 2 (Nia)</th>
+                    <th className="px-3 py-2.5">Esai 2 (Maris)</th>
+                    <th className="px-3 py-2.5">Bonus</th>
+                    <th className="px-3 py-2.5 font-bold">Total</th>
+                    <th className="px-3 py-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {candidates.map(c => {
+                    const m = c.essays.motivation, n = c.essays.need;
+                    const conflict1 = m.nia_score != null && m.maris_score != null && Math.abs(m.nia_score - m.maris_score) > 1;
+                    const badge = mamsStatusInfo(c.status);
+                    return (
+                      <tr key={c.id} className={`border-t border-gray-100 ${c.status==='round1_conflict'?'bg-red-50':''}`}>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-gray-900">{c.name}</div>
+                          <div className="text-gray-400">{c.school}</div>
+                        </td>
+                        <td className="px-3 py-3 text-center"><ScoreCell score={m.nia_score} max={3} /></td>
+                        <td className={`px-3 py-3 text-center ${conflict1?'bg-red-100 text-red-700':''}`}><ScoreCell score={m.maris_score} max={3} /></td>
+                        <td className="px-3 py-3 text-center"><ScoreCell score={n.nia_score} max={3} /></td>
+                        <td className="px-3 py-3 text-center"><ScoreCell score={n.maris_score} max={3} /></td>
+                        <td className="px-3 py-3 text-center">{c.report_card.bonus > 0 ? <span className="text-emerald-600 font-bold">+1</span> : '0'}</td>
+                        <td className="px-3 py-3 text-center font-bold text-gray-900">{c.round1_score ?? '—'}</td>
+                        <td className="px-3 py-3">
+                          <Badge cls={badge.cls}>{badge.label}</Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Sign off */}
+          {!signed && (
+            <div className="bg-emerald-900 text-white rounded-2xl p-5">
+              <div className="text-sm font-bold mb-1">Konfirmasi & Lanjutkan ke Round 2</div>
+              <div className="text-xs text-emerald-300 mb-3">Semua konflik harus diselesaikan sebelum melanjutkan.</div>
+              <textarea
+                className="w-full bg-emerald-800 border border-emerald-700 rounded-xl px-3 py-2 text-xs text-white placeholder-emerald-400 focus:outline-none mb-3 resize-none"
+                placeholder="Catatan PM (opsional)..."
+                rows={2}
+                value={note}
+                onChange={e => setNote(e.target.value)}
+              />
+              <button
+                onClick={signOff}
+                disabled={hasConflict || confirming}
+                className="w-full bg-white text-emerald-900 font-bold py-3 rounded-xl text-sm hover:bg-emerald-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {confirming ? '⏳ Mengonfirmasi...' : '✓ Konfirmasi Round 1 & Lanjut ke Round 2'}
+              </button>
+              {hasConflict && (
+                <div className="text-xs text-red-300 text-center mt-2">Selesaikan {conflicts.length} konflik terlebih dahulu</div>
+              )}
+            </div>
+          )}
+          {signed && (
+            <div className="bg-emerald-100 border border-emerald-300 rounded-2xl p-4 text-center text-emerald-800 text-sm font-semibold">
+              ✓ Round 1 telah dikonfirmasi oleh PM
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* ─── ROUND 2 ─── */
+    function Round2Tab({ candidates, onRefresh }) {
+      const [confirming, setConf] = useState(false);
+      const signed = mamsR2Signed();
+      const r2Candidates = candidates.filter(c =>
+        ['round2_scoring','round2_done','round3_pending_teacher','round3_teacher_done'].includes(c.status)
+      );
+
+      function signOff() {
+        setConf(true);
+        setTimeout(() => {
+          mamsSignR2();
+          const all = mamsGetCandidates();
+          all.forEach(c => {
+            if (!c.interview?.scores) return;
+            const avg = InterviewAvg(c.interview.scores);
+            if (avg != null) {
+              c.round2_raw = avg;
+              c.status = avg >= 9 ? 'round3_pending_teacher' : 'not_selected';
+            }
+          });
+          mamsSave(all);
+          setConf(false);
+          onRefresh();
+        }, 1000);
+      }
+
+      return (
+        <div className="space-y-4">
+          <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-800">
+            <b>Round 2 — Wawancara (Bobot 50%).</b> Skor rata-rata dua petugas. Gate: min. 9/15 untuk lanjut.
+          </div>
+          {r2Candidates.length === 0 && (
+            <div className="text-center py-10 text-gray-400">
+              <div className="text-4xl mb-2">🔒</div>
+              <div className="text-sm">Konfirmasi Round 1 terlebih dahulu</div>
+            </div>
+          )}
+          {r2Candidates.length > 0 && (
+            <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-gray-50 text-gray-500">
+                      <th className="text-left px-4 py-2.5">Nama</th>
+                      {['P1','P2','P3','P4','P5'].map(p=><th key={p} className="px-3 py-2.5">{p}</th>)}
+                      <th className="px-3 py-2.5 font-bold">Avg</th>
+                      <th className="px-3 py-2.5">Gate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r2Candidates.map(c => {
+                      const sc = c.interview?.scores;
+                      const avg = sc ? InterviewAvg(sc) : null;
+                      const gate = avg != null ? avg >= 9 : null;
+                      return (
+                        <tr key={c.id} className={`border-t border-gray-100 ${gate===false?'bg-red-50':gate===true?'bg-emerald-50':''}`}>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-gray-900">{c.name}</div>
+                            <div className="text-gray-400">{c.school}</div>
+                          </td>
+                          {sc && ['q1','q2','q3','q4','q5'].map(q => {
+                            const n = sc[q].nia, m = sc[q].maris;
+                            const conflict = n != null && m != null && Math.abs(n-m) > 1;
+                            return (
+                              <td key={q} className={`px-3 py-3 text-center ${conflict?'bg-red-100':''}`}>
+                                {n != null && m != null ? (
+                                  <div>
+                                    <div className="font-semibold text-gray-900">{((n+m)/2).toFixed(1)}</div>
+                                    <div className="text-gray-400">{n}/{m}</div>
+                                    {conflict && <div className="text-red-600 font-bold">⚠</div>}
+                                  </div>
+                                ) : <span className="text-gray-300">—</span>}
+                              </td>
+                            );
+                          })}
+                          <td className="px-3 py-3 text-center">
+                            <span className="text-base font-black text-gray-900">{avg ?? '—'}</span>
+                            <span className="text-gray-400">/15</span>
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            {gate === true && <Badge cls="bg-emerald-100 text-emerald-700">✓ Lulus</Badge>}
+                            {gate === false && <Badge cls="bg-red-100 text-red-700">✗ Gagal Gate</Badge>}
+                            {gate === null && <span className="text-gray-300">—</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {!signed && r2Candidates.length > 0 && (
+            <div className="bg-emerald-900 text-white rounded-2xl p-5">
+              <div className="text-sm font-bold mb-1">Konfirmasi & Lanjutkan ke Round 3</div>
+              <div className="text-xs text-emerald-300 mb-3">Kandidat di bawah gate 9/15 akan otomatis tidak lolos.</div>
+              <button
+                onClick={signOff}
+                disabled={confirming}
+                className="w-full bg-white text-emerald-900 font-bold py-3 rounded-xl text-sm hover:bg-emerald-50 disabled:opacity-40 transition-colors"
+              >
+                {confirming ? '⏳ Mengonfirmasi...' : '✓ Konfirmasi Round 2 & Lanjut ke Round 3'}
+              </button>
+            </div>
+          )}
+          {signed && (
+            <div className="bg-emerald-100 border border-emerald-300 rounded-2xl p-4 text-center text-emerald-800 text-sm font-semibold">
+              ✓ Round 2 telah dikonfirmasi oleh PM
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* ─── ROUND 3 ─── */
+    function Round3Tab({ candidates, onRefresh }) {
+      const [confirming, setConf]     = useState(false);
+      const [tierEdits, setTierEdits] = useState({});
+      const [suppEdits, setSuppEdits] = useState({});
+      const signed = mamsR3Signed();
+
+      const r3Candidates = candidates.filter(c =>
+        ['round3_pending_teacher','round3_teacher_done'].includes(c.status)
+      );
+
+      function setTier(id, val) {
+        setTierEdits(t => ({ ...t, [id]: parseInt(val) }));
+      }
+      function setSupp(id, val) {
+        setSuppEdits(s => ({ ...s, [id]: val }));
+      }
+
+      function signOff() {
+        setConf(true);
+        setTimeout(() => {
+          mamsSignR3();
+          const all = mamsGetCandidates();
+          all.forEach(c => {
+            if (tierEdits[c.id]) c.need_tier = tierEdits[c.id];
+            if (suppEdits[c.id]) c.support_type = suppEdits[c.id];
+            if (c.teacher_review) {
+              const r = c.teacher_review;
+              c.round3_raw = (r.q1?.score||0) + (r.q2?.score||0) + (r.q3?.score||0) + (r.q4?.score||0);
+              c.status = 'selected';
+            }
+          });
+          mamsSave(all);
+          setConf(false);
+          onRefresh();
+        }, 1000);
+      }
+
+      return (
+        <div className="space-y-4">
+          <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-800">
+            <b>Round 3 — Penilaian Guru (Bobot 30%).</b> Guru mengisi via magic link. Tetapkan Tier Kebutuhan sebelum mengonfirmasi.
+          </div>
+          {r3Candidates.length === 0 && (
+            <div className="text-center py-10 text-gray-400">
+              <div className="text-4xl mb-2">🔒</div>
+              <div className="text-sm">Konfirmasi Round 2 terlebih dahulu</div>
+            </div>
+          )}
+          {r3Candidates.map(c => {
+            const tr = c.teacher_review;
+            const currentTier = tierEdits[c.id] ?? c.need_tier;
+            const currentSupp = suppEdits[c.id] ?? c.support_type;
+            const tierInfo = TIER_OPTS.find(t => t.val === currentTier);
+            return (
+              <div key={c.id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+                <div className="bg-gray-50 border-b border-gray-100 px-4 py-3 flex items-center justify-between">
+                  <div>
+                    <div className="font-semibold text-gray-900 text-sm">{c.name}</div>
+                    <div className="text-xs text-gray-500">{c.school}</div>
+                  </div>
+                  {tr ? (
+                    <Badge cls="bg-emerald-100 text-emerald-700">✓ Guru Sudah Mengisi</Badge>
+                  ) : (
+                    <Badge cls="bg-orange-100 text-orange-700">⏳ Menunggu Guru</Badge>
+                  )}
+                </div>
+
+                {tr ? (
+                  <div className="p-4 space-y-2">
+                    {[
+                      { label: 'Kehadiran & Komitmen', score: tr.q1?.score, comment: tr.q1?.comment },
+                      { label: 'Sikap & Rasa Hormat',  score: tr.q2?.score, comment: tr.q2?.comment },
+                      { label: 'Usaha & Semangat Belajar', score: tr.q3?.score, comment: tr.q3?.comment },
+                      { label: 'Rekomendasi Keseluruhan',  score: tr.q4?.score, comment: tr.q4?.comment },
+                    ].map((q, i) => (
+                      <div key={i} className="flex items-start gap-3 py-2 border-b border-gray-100 last:border-0">
+                        <div className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-xs font-bold ${mamsScoreClass(q.score)}`}>
+                          {q.score}
+                        </div>
+                        <div>
+                          <div className="text-xs font-semibold text-gray-700">{q.label}</div>
+                          {q.comment && <div className="text-xs text-gray-500 mt-0.5 italic">"{q.comment}"</div>}
+                        </div>
+                      </div>
+                    ))}
+                    <div className="text-xs text-gray-500 pt-1">Diserahkan oleh: {tr.submitted_by}</div>
+                  </div>
+                ) : (
+                  <div className="px-4 py-6 text-center">
+                    <div className="text-xs text-gray-400 mb-2">Magic link untuk guru:</div>
+                    <div className="bg-gray-100 rounded-lg px-3 py-2 text-xs font-mono text-gray-600 break-all">
+                      teacher.html?school={encodeURIComponent(c.school)}
+                    </div>
+                  </div>
+                )}
+
+                {/* Tier assignment */}
+                <div className="border-t border-gray-100 px-4 py-4 bg-amber-50">
+                  <div className="text-xs font-bold text-amber-800 mb-2">Penetapan Tier Kebutuhan (PM)</div>
+                  <select
+                    className="w-full border border-amber-300 rounded-xl px-3 py-2 text-xs bg-white mb-2 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                    value={currentTier || ''}
+                    onChange={e => setTier(c.id, e.target.value)}
+                  >
+                    <option value="">Pilih tier kebutuhan...</option>
+                    {TIER_OPTS.map(t => (
+                      <option key={t.val} value={t.val}>{t.label}</option>
+                    ))}
+                  </select>
+                  {currentTier && (
+                    <select
+                      className="w-full border border-amber-300 rounded-xl px-3 py-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-amber-400"
+                      value={currentSupp || ''}
+                      onChange={e => setSupp(c.id, e.target.value)}
+                    >
+                      <option value="">Pilih jenis dukungan...</option>
+                      {SUPPORT_OPTS.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {!signed && r3Candidates.length > 0 && (
+            <div className="bg-emerald-900 text-white rounded-2xl p-5">
+              <div className="text-sm font-bold mb-1">Konfirmasi Daftar Final</div>
+              <div className="text-xs text-emerald-300 mb-3">Pastikan semua kandidat sudah memiliki tier kebutuhan.</div>
+              <button
+                onClick={signOff}
+                disabled={confirming}
+                className="w-full bg-white text-emerald-900 font-bold py-3 rounded-xl text-sm hover:bg-emerald-50 disabled:opacity-40 transition-colors"
+              >
+                {confirming ? '⏳ Mengonfirmasi...' : '✓ Konfirmasi Daftar Final Penerima Beasiswa'}
+              </button>
+            </div>
+          )}
+          {signed && (
+            <div className="bg-emerald-100 border border-emerald-300 rounded-2xl p-4 text-center text-emerald-800 text-sm font-semibold">
+              ✓ Daftar final telah dikonfirmasi oleh PM
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* ─── FINAL LIST ─── */
+    function FinalTab({ candidates }) {
+      const selected = candidates
+        .filter(c => c.round1_score != null)
+        .map(c => ({
+          ...c,
+          weighted: mamsCalcWeighted(c),
+        }))
+        .sort((a, b) => {
+          const ta = a.need_tier || 99, tb = b.need_tier || 99;
+          if (ta !== tb) return ta - tb;
+          return b.weighted - a.weighted;
+        });
+
+      function exportCSV() {
+        const header = 'Peringkat,Nama,Sekolah,Tier,Dukungan,Skor R1,Skor R2,Skor R3,Total Berbobot,Status';
+        const rows = selected.map((c, i) => [
+          i + 1, c.name, c.school,
+          c.need_tier ? 'Tier ' + c.need_tier : '—',
+          c.support_type || '—',
+          c.round1_score ?? '—',
+          c.round2_raw ?? '—',
+          c.round3_raw ?? '—',
+          c.weighted,
+          c.status,
+        ].join(','));
+        const csv = [header, ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url  = URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href = url; a.download = 'MAMS_Daftar_Final_2026.csv'; a.click();
+        URL.revokeObjectURL(url);
+      }
+
+      return (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="text-xs text-gray-500">Diurutkan berdasarkan Tier Kebutuhan, lalu skor tertinggi.</div>
+            <button
+              onClick={exportCSV}
+              className="flex items-center gap-1.5 bg-emerald-800 text-white text-xs font-semibold px-4 py-2 rounded-xl hover:bg-emerald-700 transition-colors"
+            >
+              ⬇ Export CSV
+            </button>
+          </div>
+
+          {selected.length === 0 && (
+            <div className="text-center py-12 text-gray-400">
+              <div className="text-4xl mb-2">📋</div>
+              <div className="text-sm">Belum ada kandidat dengan data lengkap</div>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {selected.map((c, i) => {
+              const tierInfo = TIER_OPTS.find(t => t.val === c.need_tier);
+              const badge = mamsStatusInfo(c.status);
+              return (
+                <div key={c.id} className={`bg-white rounded-2xl border-2 p-4
+                  ${c.need_tier === 1 ? 'border-red-200' : c.need_tier === 2 ? 'border-orange-200' : c.need_tier === 3 ? 'border-amber-200' : 'border-gray-200'}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-black shrink-0
+                        ${i < 3 ? 'bg-emerald-900 text-white' : 'bg-gray-100 text-gray-500'}`}>
+                        {i + 1}
+                      </div>
+                      <div>
+                        <div className="font-bold text-gray-900 text-sm">{c.name}</div>
+                        <div className="text-xs text-gray-500">{c.school}</div>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {tierInfo && <Badge cls={tierInfo.cls}>Tier {c.need_tier}</Badge>}
+                          <Badge cls={badge.cls}>{badge.label}</Badge>
+                        </div>
+                        {c.support_type && (
+                          <div className="text-xs text-gray-500 mt-1.5 bg-gray-50 rounded-lg px-2 py-1">{c.support_type}</div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-2xl font-black text-gray-900">{c.weighted}</div>
+                      <div className="text-xs text-gray-400">/ 100</div>
+                      <div className="text-xs text-gray-400 mt-1">
+                        R1:{c.round1_score ?? '—'} R2:{c.round2_raw ?? '—'} R3:{c.round3_raw ?? '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    /* ─── MAIN APP ─── */
+    function App() {
+      const user = mamsGetUser();
+      const [tab, setTab]         = useState('overview');
+      const [candidates, setCands] = useState([]);
+      const [refresh, setRefresh] = useState(0);
+
+      useEffect(() => {
+        if (!user || user.role !== 'pm') { window.location.href = 'index.html'; return; }
+        setCands(mamsGetCandidates());
+      }, [refresh]);
+
+      if (!user || user.role !== 'pm') return null;
+
+      function onRefresh() { setRefresh(r => r + 1); }
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Header */}
+          <div className="bg-emerald-900 text-white px-5 py-4 flex items-center justify-between">
+            <div>
+              <div className="font-black text-base">MAMS</div>
+              <div className="text-emerald-300 text-xs">Program Manager Dashboard</div>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="text-right">
+                <div className="font-semibold text-sm">{user.name}</div>
+                <div className="text-emerald-300 text-xs">Program Manager</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Tab bar */}
+          <div className="bg-white border-b border-gray-200 flex overflow-x-auto">
+            {TABS.map(t => (
+              <button
+                key={t.key}
+                onClick={() => setTab(t.key)}
+                className={`px-4 py-3.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-all shrink-0
+                  ${tab === t.key ? 'border-emerald-600 text-emerald-700 bg-emerald-50' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Content */}
+          <div className="flex-1 p-4 max-w-3xl mx-auto w-full">
+            {tab === 'overview' && <OverviewTab candidates={candidates} />}
+            {tab === 'r1'       && <Round1Tab candidates={candidates} onRefresh={onRefresh} />}
+            {tab === 'r2'       && <Round2Tab candidates={candidates} onRefresh={onRefresh} />}
+            {tab === 'r3'       && <Round3Tab candidates={candidates} onRefresh={onRefresh} />}
+            {tab === 'final'    && <FinalTab  candidates={candidates} />}
+          </div>
+
+          {/* Footer */}
+          <div className="sticky bottom-0 bg-white border-t border-gray-100 px-5 py-3 flex justify-between items-center text-xs text-gray-400">
+            <a href="index.html" className="hover:text-gray-600">← Keluar</a>
+            <button onClick={() => { mamsResetData(); onRefresh(); alert('Data demo direset.'); }} className="hover:text-red-400">Reset Demo</button>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>

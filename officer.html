@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Petugas — MAMS</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="mams-data.js"></script>
+  <style>body { font-family: system-ui, -apple-system, sans-serif; }</style>
+</head>
+<body class="bg-stone-50 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // Which score field to update based on current officer
+    function officerField(user) {
+      return user?.name === 'Nia' ? 'nia_score' : 'maris_score';
+    }
+
+    function ScoreButton({ value, current, onChange }) {
+      const colors = {
+        3: 'bg-emerald-600 text-white border-emerald-600',
+        2: 'bg-amber-500 text-white border-amber-500',
+        1: 'bg-red-500 text-white border-red-500',
+      };
+      const idle = {
+        3: 'border-emerald-300 text-emerald-700 hover:bg-emerald-50',
+        2: 'border-amber-300 text-amber-700 hover:bg-amber-50',
+        1: 'border-red-300 text-red-700 hover:bg-red-50',
+      };
+      const isActive = current === value;
+      return (
+        <button
+          onClick={() => onChange(value)}
+          className={`w-10 h-10 rounded-xl border-2 font-bold text-sm transition-all ${isActive ? colors[value] : idle[value]}`}
+        >
+          {value}
+        </button>
+      );
+    }
+
+    function AiCard({ essay }) {
+      if (!essay.ai_score) return null;
+      return (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mt-3">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-xs font-bold text-emerald-700 bg-emerald-200 px-2 py-0.5 rounded-full">🤖 Analisis AI</span>
+            <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${mamsScoreClass(essay.ai_score)}`}>
+              Skor AI: {essay.ai_score}/3
+            </span>
+          </div>
+          <p className="text-xs text-gray-700 leading-relaxed mb-2">{essay.ai_reason}</p>
+          {essay.ai_quotes?.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-xs text-emerald-600 font-semibold">Kutipan kunci:</div>
+              {essay.ai_quotes.map((q, i) => (
+                <div key={i} className="text-xs text-gray-600 italic bg-white border border-emerald-100 rounded-lg px-3 py-1.5">
+                  "{q}"
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function DetailPanel({ candidate, user, onClose, onSave }) {
+      const field = officerField(user);
+      const [nia1,   setNia1]   = useState(candidate.essays.motivation.nia_score);
+      const [nia2,   setNia2]   = useState(candidate.essays.need.nia_score);
+      const [mar1,   setMar1]   = useState(candidate.essays.motivation.maris_score);
+      const [mar2,   setMar2]   = useState(candidate.essays.need.maris_score);
+      const [bonus,  setBonus]  = useState(candidate.report_card.bonus);
+      const [verified, setVerified] = useState(candidate.report_card.verified);
+      const [saved,  setSaved]  = useState(false);
+
+      const myScore1 = user?.name === 'Nia' ? nia1 : mar1;
+      const myScore2 = user?.name === 'Nia' ? nia2 : mar2;
+      const setMyScore1 = user?.name === 'Nia' ? setNia1 : setMar1;
+      const setMyScore2 = user?.name === 'Nia' ? setNia2 : setMar2;
+
+      function save() {
+        const all = mamsGetCandidates();
+        const idx = all.findIndex(c => c.id === candidate.id);
+        if (idx === -1) return;
+        all[idx].essays.motivation[field] = myScore1;
+        all[idx].essays.need[field] = myScore2;
+        all[idx].report_card.bonus = bonus;
+        all[idx].report_card.verified = verified;
+        if (verified) all[idx].report_card.verified_by = user?.name;
+        mamsSave(all);
+        setSaved(true);
+        setTimeout(() => { onSave(); onClose(); }, 700);
+      }
+
+      const r1Total = (myScore1 || 0) + (myScore2 || 0) + (verified ? bonus : 0);
+
+      return (
+        <div className="fixed inset-0 bg-black/40 z-50 flex justify-end" onClick={onClose}>
+          <div
+            className="w-full max-w-lg bg-white h-full overflow-y-auto shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Panel header */}
+            <div className="sticky top-0 bg-white border-b border-gray-100 px-5 py-4 flex items-start justify-between z-10">
+              <div>
+                <h3 className="font-bold text-gray-900">{candidate.name}</h3>
+                <p className="text-xs text-gray-500">{candidate.school} · {candidate.type === 'new' ? 'Pendaftar Baru' : 'Penerima Lama'}</p>
+              </div>
+              <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl leading-none mt-0.5">×</button>
+            </div>
+
+            <div className="p-5 space-y-6">
+
+              {/* Essay 1 */}
+              <div>
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">Esai 1 — Motivasi</span>
+                  <span className="text-xs text-gray-400">(max 3 poin)</span>
+                </div>
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm text-gray-700 leading-relaxed">
+                  {candidate.essays.motivation.content}
+                </div>
+                <AiCard essay={candidate.essays.motivation} />
+                <div className="mt-3 flex items-center gap-3">
+                  <span className="text-xs text-gray-600 font-semibold">Nilai saya ({user?.name}):</span>
+                  <div className="flex gap-2">
+                    {[3,2,1].map(v => (
+                      <ScoreButton key={v} value={v} current={myScore1} onChange={setMyScore1} />
+                    ))}
+                  </div>
+                  {myScore1 && myScore1 !== candidate.essays.motivation.ai_score && (
+                    <span className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">Override AI</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Essay 2 */}
+              <div>
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">Esai 2 — Kebutuhan</span>
+                  <span className="text-xs text-gray-400">(max 3 poin)</span>
+                </div>
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm text-gray-700 leading-relaxed">
+                  {candidate.essays.need.content}
+                </div>
+                <AiCard essay={candidate.essays.need} />
+                <div className="mt-3 flex items-center gap-3">
+                  <span className="text-xs text-gray-600 font-semibold">Nilai saya ({user?.name}):</span>
+                  <div className="flex gap-2">
+                    {[3,2,1].map(v => (
+                      <ScoreButton key={v} value={v} current={myScore2} onChange={setMyScore2} />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Report card */}
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+                <div className="text-xs font-bold text-blue-700 mb-3">RAPOR</div>
+                <div className="grid grid-cols-3 gap-3 text-center mb-3">
+                  <div>
+                    <div className="text-xl font-black text-gray-900">{candidate.report_card.average}</div>
+                    <div className="text-xs text-gray-500">Nilai rata-rata</div>
+                  </div>
+                  <div>
+                    <div className="text-lg font-bold text-gray-900">
+                      {candidate.report_card.trend === 'improving' ? '↑' : candidate.report_card.trend === 'declining' ? '↓' : '→'}
+                    </div>
+                    <div className="text-xs text-gray-500">Trend</div>
+                  </div>
+                  <div>
+                    <div className="text-xl font-black text-emerald-700">+{candidate.report_card.bonus}</div>
+                    <div className="text-xs text-gray-500">Bonus</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setVerified(v => !v)}
+                  className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all border-2
+                    ${verified
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-blue-700 border-blue-300 hover:bg-blue-50'}`}
+                >
+                  {verified ? '✓ Rapor Terverifikasi' : 'Klik untuk Verifikasi Rapor'}
+                </button>
+              </div>
+
+              {/* Summary */}
+              <div className="bg-gray-50 rounded-xl p-4 flex items-center justify-between">
+                <div className="text-sm text-gray-600">Total Round 1 (penilaian saya):</div>
+                <div className="text-2xl font-black text-gray-900">
+                  {myScore1 && myScore2 ? r1Total : '—'}
+                  <span className="text-sm font-normal text-gray-400">/7</span>
+                </div>
+              </div>
+
+              {/* Save */}
+              <button
+                onClick={save}
+                disabled={!myScore1 || !myScore2 || saved}
+                className="w-full bg-emerald-800 text-white py-4 rounded-xl font-bold hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {saved ? '✓ Tersimpan!' : 'Simpan Penilaian'}
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      const user = mamsGetUser();
+      const [candidates, setCandidates] = useState([]);
+      const [selected, setSelected]     = useState(null);
+      const [tab, setTab]               = useState('r1'); // 'r1' | 'r2'
+      const [refresh, setRefresh]       = useState(0);
+
+      useEffect(() => {
+        if (!user) { window.location.href = 'index.html'; return; }
+        setCandidates(mamsGetCandidates());
+      }, [refresh]);
+
+      if (!user) return null;
+
+      const field = officerField(user);
+      const r1Candidates = candidates;
+      const r2Candidates = candidates.filter(c =>
+        ['round2_scoring','round2_done','round3_pending_teacher','round3_teacher_done','selected'].includes(c.status)
+      );
+
+      function myScoreForR1(c) {
+        const s1 = c.essays.motivation[field];
+        const s2 = c.essays.need[field];
+        if (s1 == null || s2 == null) return null;
+        return s1 + s2 + (c.report_card.verified ? c.report_card.bonus : 0);
+      }
+
+      function myScoreForR2(c) {
+        if (!c.interview?.scores) return null;
+        const sc = c.interview.scores;
+        const myKey = user.name === 'Nia' ? 'nia' : 'maris';
+        const vals = ['q1','q2','q3','q4','q5'].map(q => sc[q][myKey]);
+        if (vals.some(v => v == null)) return null;
+        return vals.reduce((a,b) => a + b, 0);
+      }
+
+      function handleInterviewScore(candidateId, q, val) {
+        const all = mamsGetCandidates();
+        const idx = all.findIndex(c => c.id === candidateId);
+        if (idx === -1) return;
+        const myKey = user.name === 'Nia' ? 'nia' : 'maris';
+        all[idx].interview.scores[q][myKey] = val;
+        mamsSave(all);
+        setRefresh(r => r + 1);
+      }
+
+      const statusInfo = mamsStatusInfo;
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Header */}
+          <div className="bg-emerald-900 text-white px-5 py-4 flex items-center justify-between">
+            <div>
+              <div className="font-black text-base">MAMS</div>
+              <div className="text-emerald-300 text-xs">Dashboard Petugas</div>
+            </div>
+            <div className="text-right">
+              <div className="font-semibold text-sm">{user.name}</div>
+              <div className="text-emerald-300 text-xs">{user.label}</div>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="bg-white border-b border-gray-200 flex">
+            {[
+              { key: 'r1', label: 'Round 1 — Esai', count: r1Candidates.length },
+              { key: 'r2', label: 'Round 2 — Wawancara', count: r2Candidates.length },
+            ].map(t => (
+              <button
+                key={t.key}
+                onClick={() => setTab(t.key)}
+                className={`flex-1 py-3.5 text-sm font-semibold border-b-2 transition-all
+                  ${tab === t.key ? 'border-emerald-600 text-emerald-700 bg-emerald-50' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+              >
+                {t.label}
+                <span className="ml-1.5 bg-gray-100 text-gray-600 text-xs px-1.5 py-0.5 rounded-full">{t.count}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 p-4 max-w-2xl mx-auto w-full">
+
+            {/* Round 1 — Essay review */}
+            {tab === 'r1' && (
+              <div className="space-y-3">
+                <p className="text-xs text-gray-500 py-1">
+                  Klik nama kandidat untuk membaca esai dan mengisi penilaian.
+                </p>
+                {r1Candidates.map(c => {
+                  const myTotal = myScoreForR1(c);
+                  const badge = statusInfo(c.status);
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => setSelected(c)}
+                      className="w-full bg-white border border-gray-200 rounded-2xl p-4 text-left hover:border-emerald-300 hover:shadow-sm transition-all"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex-1">
+                          <div className="font-semibold text-gray-900 text-sm">{c.name}</div>
+                          <div className="text-xs text-gray-500 mt-0.5">{c.school}</div>
+                          <div className="mt-2">
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${badge.cls}`}>
+                              {badge.label}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          {myTotal != null ? (
+                            <div>
+                              <div className="text-2xl font-black text-gray-900">{myTotal}<span className="text-sm font-normal text-gray-400">/7</span></div>
+                              <div className="text-xs text-emerald-600 font-medium">Sudah dinilai</div>
+                            </div>
+                          ) : (
+                            <div>
+                              <div className="text-xs text-gray-400 mb-1">Belum dinilai</div>
+                              <div className="bg-gray-100 text-gray-500 text-xs px-3 py-1.5 rounded-lg">Tinjau →</div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Round 2 — Interview scoring */}
+            {tab === 'r2' && (
+              <div className="space-y-4">
+                <p className="text-xs text-gray-500 py-1">
+                  Baca transkrip wawancara AI dan isi nilai untuk setiap pertanyaan secara mandiri.
+                </p>
+                {r2Candidates.length === 0 && (
+                  <div className="text-center py-12 text-gray-400">
+                    <div className="text-4xl mb-3">⏳</div>
+                    <div className="text-sm">Belum ada kandidat di Round 2</div>
+                  </div>
+                )}
+                {r2Candidates.map(c => {
+                  if (!c.interview) return null;
+                  const myKey = user.name === 'Nia' ? 'nia' : 'maris';
+                  const sc = c.interview.scores;
+                  const questions = [
+                    { key: 'q1', label: 'Ceritakan dirimu dan keluargamu' },
+                    { key: 'q2', label: 'Pernahkah kamu hampir berhenti sekolah?' },
+                    { key: 'q3', label: 'Apa yang akan berubah jika dapat beasiswa?' },
+                    { key: 'q4', label: 'Apa cita-cita atau rencanamu setelah lulus?' },
+                    { key: 'q5', label: 'Adakah hal lain yang ingin kamu ceritakan?' },
+                  ];
+                  const myTotal = myScoreForR2(c);
+                  const allDone = ['q1','q2','q3','q4','q5'].every(q => sc[q][myKey] != null);
+                  return (
+                    <div key={c.id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+                      <div className="bg-gray-50 border-b border-gray-200 px-4 py-3 flex items-center justify-between">
+                        <div>
+                          <div className="font-semibold text-gray-900 text-sm">{c.name}</div>
+                          <div className="text-xs text-gray-500">{c.school}</div>
+                        </div>
+                        <div className="text-right">
+                          {allDone ? (
+                            <div className="text-lg font-black text-gray-900">{myTotal}<span className="text-xs font-normal text-gray-400">/15</span></div>
+                          ) : (
+                            <div className="text-xs text-gray-400">Belum lengkap</div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="p-4 space-y-3">
+                        {questions.map((q, idx) => (
+                          <div key={q.key} className="flex items-center gap-3">
+                            <div className="text-xs text-gray-500 flex-1 leading-snug">
+                              <span className="font-semibold text-gray-700">P{idx+1}.</span> {q.label}
+                            </div>
+                            <div className="flex gap-1.5 shrink-0">
+                              {[3,2,1].map(v => {
+                                const active = sc[q.key][myKey] === v;
+                                const colors = {3:'bg-emerald-600 text-white', 2:'bg-amber-500 text-white', 1:'bg-red-500 text-white'};
+                                const idle   = {3:'bg-gray-100 text-gray-500 hover:bg-emerald-50', 2:'bg-gray-100 text-gray-500 hover:bg-amber-50', 1:'bg-gray-100 text-gray-500 hover:bg-red-50'};
+                                return (
+                                  <button
+                                    key={v}
+                                    onClick={() => handleInterviewScore(c.id, q.key, v)}
+                                    className={`w-8 h-8 rounded-lg text-xs font-bold transition-all ${active ? colors[v] : idle[v]}`}
+                                  >
+                                    {v}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {allDone && (
+                        <div className={`mx-4 mb-4 px-3 py-2 rounded-lg text-xs font-medium text-center
+                          ${myTotal >= 9 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
+                          {myTotal >= 9 ? `✓ Lulus gate wawancara (${myTotal}/15)` : `⚠ Di bawah batas minimum 9/15 — tidak lulus gate`}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+          </div>
+
+          {/* Detail panel */}
+          {selected && (
+            <DetailPanel
+              candidate={selected}
+              user={user}
+              onClose={() => setSelected(null)}
+              onSave={() => setRefresh(r => r + 1)}
+            />
+          )}
+
+          {/* Footer nav */}
+          <div className="sticky bottom-0 bg-white border-t border-gray-200 px-5 py-3 flex justify-between items-center">
+            <a href="index.html" className="text-gray-400 text-sm hover:text-gray-600">← Keluar</a>
+            <div className="text-xs text-gray-400">{candidates.length} kandidat terdaftar</div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
